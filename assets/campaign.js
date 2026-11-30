@@ -6,9 +6,9 @@
  * Mientras un valor esté vacío la página sigue funcionando: ese bloque se oculta
  * o muestra un placeholder.
  *
- * Eventos (dataLayer + Meta): form_submit → Lead, chat_start → Contact,
- * schedule_click → Schedule, install_click → InstallClick (custom),
- * subscribe → CompleteRegistration, subscribe_cta → SubscribeClick (custom).
+ * Eventos (dataLayer + Meta): form_submit → Lead, subscribe → Lead,
+ * chat_start → Contact, schedule_click → Schedule, install_click → InstallClick (custom),
+ * subscribe_cta → SubscribeClick (custom).
  * Todos llevan product="ps", ab_variant, cta_location y los utm_* de la visita.
  *
  * Prueba A/B (un anuncio de Meta por versión):
@@ -20,8 +20,9 @@
   var CONFIG = {
     /** Contenedor de GTM. Es el mismo de codename.cl, para que el reporte semanal vea ambos productos. */
     gtmId: "GTM-5CWP9SPQ",
-    /** TODO: ID del píxel de Meta. Vacío = no se carga. */
-    metaPixelId: "",
+    /** Píxel de Meta de ProductSentinel (Administrador de eventos). Vacío = no se carga.
+     *  Los eventos (Lead, Schedule, Contact) los envía landingTrack: no duplicarlos en GTM. */
+    metaPixelId: "1459163856403450",
     /** Apps Script que guarda los leads en el Google Sheet "Leads campaña Navidad 2026"
      *  (código: marketing/leads-sheet, y copia en el repo web scripts/leads-apps-script.gs). */
     leadEndpoint: "https://script.google.com/macros/s/AKfycbznpkaag95wVwCcjZRoPF2UwNbFMUba15Mq6zxP3XnykorZqfofA2zKM-V5Bgc1PlhV/exec",
@@ -61,6 +62,17 @@
     utm = {};
     KEYS.forEach(function (k) { if (params.get(k)) utm[k] = params.get(k); });
     try { sessionStorage.setItem("landing_utm", JSON.stringify(utm)); } catch (e) {}
+  } else if (!Object.keys(utm).length) {
+    // Sin UTMs en la URL (los anuncios no las traen): se deduce el origen de fbclid
+    // (clic en un anuncio o publicación de Meta) o del referrer.
+    var ref = "";
+    try { ref = new URL(document.referrer).hostname; } catch (e) {}
+    if (params.get("fbclid")) utm = { utm_source: /instagram/.test(ref) ? "instagram" : "meta", utm_medium: "paid_social" };
+    else if (/(^|\.)(instagram|facebook)\.com$/.test(ref)) utm = { utm_source: ref.replace(/^(www|m|l|lm)\./, "").split(".")[0], utm_medium: "social" };
+    if (Object.keys(utm).length) {
+      utm.utm_term = "inferido";
+      try { sessionStorage.setItem("landing_utm", JSON.stringify(utm)); } catch (e) {}
+    }
   }
   window.landingUtm = utm;
 
@@ -72,7 +84,7 @@
     chat_start: ["track", "Contact"],
     schedule_click: ["track", "Schedule"],
     install_click: ["trackCustom", "InstallClick"],
-    subscribe: ["track", "CompleteRegistration"],
+    subscribe: ["track", "Lead"],
     subscribe_cta: ["trackCustom", "SubscribeClick"],
   };
   window.landingTrack = function (name, extra) {
